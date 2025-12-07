@@ -1,169 +1,105 @@
-# Loan Eligibility Engine (Backend SDE Intern Assignment)
+# 🚀 Loan Eligibility Engine (FastAPI + React + n8n + Gemini)
 
-This repository contains a reference implementation of an automated **Loan Eligibility Engine** built with:
+This project is a fully automated **Loan Eligibility Engine** that:
 
-- **Backend:** Python + FastAPI, deployed to AWS Lambda via Serverless Framework  
-- **Database:** Amazon RDS for PostgreSQL  
-- **Workflow Engine:** Self-hosted **n8n** (Docker Compose)  
-- **AI:** Google Gemini Free Tier (used in an optional scoring step)  
-- **UI:** Minimal React SPA (CSV upload page)
-
-The system ingests user data from a CSV file, discovers personal loan products, matches users to eligible loans, and notifies them by email.
+✔️ Ingests bulk user data (CSV)  
+✔️ Crawls loan products from public websites  
+✔️ Matches users with eligible loans  
+✔️ Optimizes matching using multi-stage filtering + Gemini AI  
+✔️ Sends personalized loan recommendation emails  
 
 ---
 
-## 1. High-Level Architecture
+### 🏗️ **Tech Stack**
+
+| Component | Technology |
+|-----------|------------|
+| Backend | FastAPI (Python) + Serverless + PostgreSQL |
+| UI | React (Vite) |
+| Workflow Automation | Self-Hosted **n8n (Docker Compose)** |
+| Cloud | AWS (Lambda, RDS, SES) |
+| AI | Google **Gemini Free Tier** |
+| Messaging | SES SMTP via n8n |
+
+---
+
+## 🌐 System Architecture
 
 ```text
-+-------------------+          +-----------------------+
-|  React UI (Vite)  |  HTTPS   |  FastAPI on AWS       |
-|  CSV Upload Page  +--------->+  (API Gateway +       |
-+-------------------+          |   Lambda via Mangum)  |
-                               +-----------+-----------+
-                                           |
-                                           | SQLAlchemy
-                                           v
-                               +-----------------------+
-                               |  Amazon RDS          |
-                               |  PostgreSQL          |
-                               +-----------+----------+
-                                           |
-                                           | JDBC / Postgres node
-                                           v
-+-------------------+          +-----------------------+
-|  n8n Workflow A   |<---------+  n8n Workflow B/C     |
-|  Product Crawl    |  Webhook |  Matching + Email     |
-+-------------------+          +-----------------------+
-
-Gemini is called from Workflow B to optionally refine a numeric pre-filter.
-SES is used from Workflow C to send emails to matched users.
++------------------+        +---------------------------+
+| React CSV Upload | -----> | FastAPI (AWS Lambda)      |
+| (Vite Frontend)  |        | Parses + Stores Users     |
++------------------+        +---------------------------+
+                                   |
+                                   v
+                          +-------------------+
+                          | PostgreSQL (RDS)  |
+                          +-------------------+
+                                   |
+                       Webhook ↙              ↘ SQL Queries
+                                v                v
+                    +----------------------------------------+
+                    |  n8n Workflows (Docker Compose)        |
+                    |  A: Crawl Loan Products                |
+                    |  B: Matching + Gemini AI Scoring       |
+                    |  C: Email Notification (AWS SES)       |
+                    +----------------------------------------+
 ```
-
-The original problem description is provided in the assignment PDF.
-This implementation keeps the logic modular so you can extend or swap components.
 
 ---
 
-## 2. Backend (FastAPI + Lambda)
+## 📁 Project Structure
 
-### 2.1 Local Development
+```plaintext
+loan-eligibility-engine/
+│
+├── backend/                # FastAPI backend
+│   ├── app/
+│   │   ├── main.py         # API routes
+│   │   ├── models.py       # DB Models
+│   │   ├── schemas.py      # Pydantic Schemas
+│   │   ├── config.py       # Environment settings
+│   │   └── database.py     # SQLAlchemy + Postgres connection
+│   ├── requirements.txt
+│   ├── serverless.yml      # AWS deployment config
+│   └── db_schema.sql       # Database tables
+│
+├── frontend/               # React (Vite) CSV Upload UI
+│
+├── n8n/                    # Docker Compose for n8n
+│
+└── workflows/              # JSON exports of 3 workflows
+```
+
+---
+
+## 🛠️ Backend Setup (Local)
+
+### 1. Install Dependencies
 
 ```bash
 cd backend
 python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
+source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+```
 
-# Set environment for local dev (example)
-export DATABASE_URL="postgresql+psycopg2://loan_user:loan_password@localhost:5432/loan_engine"
+### 2. Set Environment Variables
+
+```bash
+export DATABASE_URL="postgresql+psycopg2://USER:PASS@localhost:5432/loan_engine"
 export N8N_MATCHING_WEBHOOK_URL="http://localhost:5678/webhook/users-csv-processed"
+```
 
-# Run API
+### 3. Run Backend
+
+```bash
 uvicorn app.main:app --reload --port 8000
 ```
 
-The main endpoint:
-
-- `POST /upload-users`  
-  - Accepts a CSV file as `multipart/form-data` (field: `file`)  
-  - Parses and persists records into `users` table  
-  - Triggers the n8n webhook (Workflow B) after successful commit  
-
-Expected CSV columns:
-
-```text
-user_id, email, monthly_income, credit_score, employment_status, age
-```
-
-### 2.2 Deploying to AWS with Serverless
-
-Prerequisites:
-
-- Node.js + npm
-- Serverless Framework CLI
-- AWS account + credentials
-- RDS PostgreSQL instance already created (or extend `serverless.yml` to create it)
-
-Steps:
-
-```bash
-cd backend
-npm install serverless -g           # if not installed
-serverless plugin install -n serverless-python-requirements
-
-# Make sure DATABASE_URL and N8N_MATCHING_WEBHOOK_URL are stored in SSM:
-# /loan-engine/DATABASE_URL
-# /loan-engine/N8N_MATCHING_WEBHOOK_URL
-
-serverless deploy
-```
-
-The FastAPI app is wrapped using **Mangum** (`lambda_handler.py`) so it can run inside AWS Lambda behind HTTP API Gateway.
-
 ---
 
-## 3. Database Schema
-
-A reference schema is included at `backend/db_schema.sql`. Key tables:
-
-- `users` – ingested user data
-- `loan_products` – discovered loan products from public websites
-- `matches` – many-to-many mapping of users to eligible products, with a numeric score
-
-Apply schema to RDS or a local Postgres instance:
-
-```bash
-psql -h <host> -U <user> -d loan_engine -f backend/db_schema.sql
-```
-
----
-
-## 4. n8n Workflows
-
-The `workflows/` folder contains JSON exports for three workflows:
-
-1. `workflow_a_loan_product_discovery.json` – **Workflow A – Loan Product Discovery**
-   - Triggered daily via Cron
-   - Fetches HTML from 1+ public websites using HTTP Request nodes
-   - Parses pages in a Code node and emits structured `loan_products`
-   - Writes products into PostgreSQL with an UPSERT-style query
-
-2. `workflow_b_user_loan_matching.json` – **Workflow B – User–Loan Matching**
-   - Triggered via a **Webhook** (`/users-csv-processed`)
-   - Pulls user records and loan products from PostgreSQL
-   - Applies a **numeric pre-filter** in a Code node (income, credit score, age range)
-   - (Optional) Calls **Google Gemini** via HTTP Request to refine a `match_score`
-   - Writes final matches into `matches` table
-
-3. `workflow_c_user_notification.json` – **Workflow C – User Notification**
-   - Runs on a schedule after matching is complete
-   - Joins `matches`, `users`, and `loan_products` to assemble per-user summaries
-   - Groups matches per user using a Code node
-   - Sends personalized emails with AWS SES node
-
-### 4.1 Running n8n via Docker Compose
-
-```bash
-cd n8n
-cp .env.example .env   # create your env file if desired
-docker compose up -d
-```
-
-Then open `http://localhost:5678` in the browser and import the JSON workflows.
-
-Configure:
-
-- Postgres credentials for your **loan_engine** database
-- AWS SES credentials
-- Gemini API key as a header (e.g. `x-goog-api-key`)
-
----
-
-## 5. Frontend (React + Vite)
-
-The frontend is intentionally minimal – a single page UI to upload a CSV and display the result.
-
-### 5.1 Local Development
+## 🖥️ Frontend Setup (React)
 
 ```bash
 cd frontend
@@ -171,110 +107,116 @@ npm install
 npm run dev
 ```
 
-Create a `.env` file in the `frontend` directory to point the UI at the backend:
+Create `.env` file in `frontend/`:
 
-```bash
+```
 VITE_API_BASE_URL=http://localhost:8000
 ```
 
-Open the dev server (default: `http://localhost:5173`) and:
+---
 
-1. Choose the `user.csv` file.
-2. Click **Upload & Process**.
-3. Check the status message and watch n8n for the triggered workflow.
+## 🤖 n8n Setup
 
-### 5.2 Build for Production
+### 1. Run n8n with Docker
 
 ```bash
-cd frontend
-npm run build
-npm run preview
+cd n8n
+docker compose up -d
 ```
 
-You can host the built assets (`dist/`) on any static site hosting platform (S3 + CloudFront, Netlify, etc.).
+### 2. Import Workflows
+
+Go to: **http://localhost:5678**
+
+Import these JSON files from `workflows/`:
+
+| Workflow | Purpose |
+|----------|----------|
+| Workflow A | Crawl loan products |
+| Workflow B | Pre-filter + Gemini scoring + store matches |
+| Workflow C | Send SES email notifications |
+
+### 3. Configure Connections
+
+#### PostgreSQL Node:
+- Host: your DB
+- Database: `loan_engine`
+
+#### Gemini Node (HTTP Request):
+Add header:
+```
+x-goog-api-key: YOUR_GEMINI_API_KEY
+```
+
+#### SES Node:
+```
+AWS_ACCESS_KEY_ID=
+AWS_SECRET_ACCESS_KEY=
+```
 
 ---
 
-## 6. Design Decisions & Optimization Strategy
+## ✨ Multi-Stage Matching Strategy (Optimization Task)
 
-### 6.1 Event-Driven Ingestion
+| Stage | Technique | Purpose |
+|-------|-----------|---------|
+| 1️⃣ SQL Filtering | Compare income, credit score, age range | Remove non-eligible pairs FAST |
+| 2️⃣ Rule-Based Scoring | Code node in n8n | Rank product suitability |
+| 3️⃣ Gemini Scoring | Only top N results | Add qualitative scoring |
+| 4️⃣ Thresholding | Save only strong matches | Save compute + storage |
 
-- The CSV upload endpoint only handles:
-  - File validation
-  - Parsing
-  - Bulk insert into PostgreSQL
-  - Lightweight webhook call to n8n
-- This keeps the Lambda execution time predictable and avoids large payload issues.
-
-For very large files, this can be extended to:
-
-- Upload CSV to S3 from the UI
-- Trigger a Lambda on `s3:ObjectCreated` to parse and write to RDS
-- Notify n8n only after ingestion is complete
-
-### 6.2 Multi-Stage Matching Pipeline (Optimization Treasure Hunt)
-
-To avoid calling Gemini for every possible user–product pair:
-
-1. **SQL Pre-filter (Cheap)**
-   - Filter by:
-     - `monthly_income >= min_monthly_income`
-     - `credit_score >= min_credit_score`
-     - `age BETWEEN min_age AND max_age`
-   - This step removes obviously ineligible combinations.
-
-2. **Rule-based Scoring (Cheap)**
-   - In a Code node, assign a base score:
-     - + weight for higher income than minimum
-     - + weight for better credit score
-     - + bonus if employment status is preferred
-
-3. **Gemini Refinement (Expensive, Optional)**
-   - Only for top-N candidates per user (e.g. the best 3 products)
-   - Send a short JSON or text prompt to Gemini (via HTTP Request)
-   - Let Gemini adjust or confirm a final `match_score` based on qualitative traits
-
-4. **Thresholding**
-   - Persist only matches whose score exceeds a threshold.
-   - This keeps the `matches` table small and focused.
-
-### 6.3 Simplicity & Extensibility
-
-- The FastAPI app is intentionally small and focused.
-- Most business logic lives in n8n to keep things low-code and visible for non-developers.
-- You can add:
-  - Audit logging (another table)
-  - Retry logic in workflows
-  - Additional AI checks without touching core backend code.
+> This avoids using AI on every record → **reduces cost & increases speed**.
 
 ---
 
-## 7. How to Demonstrate the System
+## 📬 Email Notification Flow (Workflow C)
 
-For the recorded video (5–10 minutes):
+- Runs after matching
+- Groups matches per user
+- Sends personalized emails via SES
+- Email Example:
 
-1. **Show the Architecture Diagram** (you can reuse or redraw the text diagram above).
-2. **Backend Tour**
-   - Walk through `app/main.py`, `app/models.py`, and `db_schema.sql`.
-3. **n8n Workflows**
-   - Open each workflow in the n8n UI.
-   - Explain how data flows from users → products → matches → emails.
-4. **End-to-End Demo**
-   - Start n8n + backend + frontend.
-   - Upload `user.csv` via UI.
-   - Show the matching workflow firing in n8n.
-   - Show new rows in `matches` table.
-   - Show one received email from SES in your inbox.
+```text
+Hello John,
+You are eligible for:
+
+- HDFC Personal Loan (11.5%)
+- SBI Quick Loan (10.75%)
+```
 
 ---
 
-## 8. Next Steps & Improvements
+## 📦 Deploy Backend to AWS (Lambda)
 
-- Add authentication to the UI (simple admin login).
-- Add an API endpoint to list matches for a given user.
-- Add error monitoring (CloudWatch logs + alarms).
-- Harden the crawlers using a real HTML parser (e.g. `selectolax`, `BeautifulSoup`) and better selectors.
+```bash
+cd backend
+npm install -g serverless
+serverless plugin install -n serverless-python-requirements
+serverless deploy
+```
+
+Store backend secrets in **AWS SSM Parameter Store**:
+
+| Key | Value |
+|-----|-------|
+| `/loan-engine/DATABASE_URL` | PostgreSQL URL |
+| `/loan-engine/N8N_MATCHING_WEBHOOK_URL` | n8n Webhook URL |
+
 
 ---
 
-This codebase is intentionally written in a clear, original way so you can understand, modify, and present it as part of your backend SDE intern work.
+
+### 📝 License
+
+🛑 Private repository — for internship evaluation purposes only.
+
+---
+
+### 🤝 Credits
+
+Developed using:
+🔹 FastAPI  
+🔹 n8n  
+🔹 PostgreSQL  
+🔹 AWS  
+🔹 Gemini AI  

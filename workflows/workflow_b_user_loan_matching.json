@@ -1,0 +1,108 @@
+{
+  "name": "Workflow B - User Loan Matching",
+  "nodes": [
+    {
+      "id": "webhook",
+      "name": "Users CSV Processed Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        250,
+        300
+      ],
+      "parameters": {
+        "path": "users-csv-processed",
+        "method": "POST"
+      }
+    },
+    {
+      "id": "fetchUsers",
+      "name": "Fetch New Users",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [
+        500,
+        200
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM users;"
+      }
+    },
+    {
+      "id": "fetchProducts",
+      "name": "Fetch Loan Products",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [
+        500,
+        400
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM loan_products;"
+      }
+    },
+    {
+      "id": "preFilter",
+      "name": "SQL Pre-filter",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        750,
+        300
+      ],
+      "parameters": {
+        "language": "javascript",
+        "jsCode": "// basic numeric filtering without AI\n// match by income, credit score, age range\nreturn items;"
+      }
+    },
+    {
+      "id": "geminiScoring",
+      "name": "Gemini Score (Optional)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        1000,
+        300
+      ],
+      "parameters": {
+        "url": "https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:generateContent",
+        "method": "POST",
+        "authentication": "headerAuth"
+      }
+    },
+    {
+      "id": "storeMatches",
+      "name": "Store Matches",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [
+        1250,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO matches (user_id_fk, loan_product_id_fk, match_score) VALUES (:user_id_fk, :loan_product_id_fk, :match_score);"
+      }
+    }
+  ],
+  "connections": {
+    "Users CSV Processed Webhook": {
+      "main": [
+        [
+          {
+            "node": "Fetch New Users",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch Loan Products",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

@@ -1,0 +1,101 @@
+{
+  "name": "Workflow C - User Notification",
+  "nodes": [
+    {
+      "id": "cron",
+      "name": "After Matching Trigger",
+      "type": "n8n-nodes-base.cron",
+      "typeVersion": 1,
+      "position": [
+        250,
+        300
+      ],
+      "parameters": {
+        "triggerTimes": [
+          {
+            "hour": 4,
+            "minute": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "fetchMatchedUsers",
+      "name": "Fetch Matched Users",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [
+        500,
+        300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT u.email, u.user_id, lp.product_name, lp.provider_name, lp.interest_rate FROM matches m JOIN users u ON m.user_id_fk = u.id JOIN loan_products lp ON m.loan_product_id_fk = lp.id;"
+      }
+    },
+    {
+      "id": "aggregateByUser",
+      "name": "Aggregate By User",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        750,
+        300
+      ],
+      "parameters": {
+        "language": "javascript",
+        "jsCode": "// group matches per user email\nreturn items;"
+      }
+    },
+    {
+      "id": "sendEmail",
+      "name": "Send Email via SES",
+      "type": "n8n-nodes-base.awsSes",
+      "typeVersion": 1,
+      "position": [
+        1000,
+        300
+      ],
+      "parameters": {
+        "fromEmail": "no-reply@your-domain.com",
+        "subject": "Your Personal Loan Matches",
+        "text": "You have new loan product matches in our system."
+      }
+    }
+  ],
+  "connections": {
+    "After Matching Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Matched Users",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Matched Users": {
+      "main": [
+        [
+          {
+            "node": "Aggregate By User",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate By User": {
+      "main": [
+        [
+          {
+            "node": "Send Email via SES",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
